@@ -41,7 +41,7 @@ unique_ptr<IHRTFMap> HRTFMapFactory::create(const HRTFSettings& hrtfSettings,
 #endif
 
     default:
-        throw Exception(Status::Initialization);
+        IPL_THROW(Status::Initialization);
     }
 }
 

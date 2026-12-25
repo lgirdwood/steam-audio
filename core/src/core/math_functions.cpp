@@ -36,6 +36,8 @@ bool Math::isFinite(float x)
     return (_finite(x) != 0);
 #elif (defined(IPL_OS_LINUX) || defined(IPL_OS_ANDROID))
     return finite(x);
+#elif defined(IPL_OS_ZEPHYR)
+    return std::isfinite(x);
 #else
     return isfinite(x);
 #endif

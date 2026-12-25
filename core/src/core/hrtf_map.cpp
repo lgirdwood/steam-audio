@@ -200,7 +200,7 @@ void HRTFMap::verifyDataHeader(const byte_t*& readPointer)
     if (mVersion < kMinSupportedFileFormatVersion || kMaxSupportedFileFormatVersion < mVersion)
     {
         gLog().message(MessageSeverity::Error, "%s: Unsupported HRTF data format version: %d.", __FUNCTION__, mVersion);
-        throw Exception(Status::Initialization);
+        IPL_THROW(Status::Initialization);
     }
 
     readPointer += sizeof(int32_t);
@@ -295,7 +295,7 @@ int HRTFMap::loadNumSamplesForSamplingRate(const byte_t*& readPointer,
                                           samplingRate);
     auto samplingRateIndex = static_cast<int>(std::distance(samplingRates.data(), samplingRateIterator));
     if (samplingRateIndex >= numSamplingRates)
-        throw Exception(Status::Initialization);
+        IPL_THROW(Status::Initialization);
 
     // Use the appropriate HRIR length based on the sampling rate.
     mNumSamples = numSamplesForSamplingRate[samplingRateIndex];
@@ -345,7 +345,7 @@ void HRTFMap::loadAmbisonicsHRIRs(const byte_t*& readPointer, int samplingRate)
         if (order != kMaxAmbisonicsOrder)
         {
             gLog().message(MessageSeverity::Error, "%s: HRTF data contains Ambisonic HRIRs of unsupported order: %d.", __FUNCTION__, order);
-            throw Exception(Status::Initialization);
+            IPL_THROW(Status::Initialization);
         }
 
         auto numCoefficients = SphericalHarmonics::numCoeffsForOrder(order);

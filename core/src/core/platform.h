@@ -37,6 +37,8 @@
 #endif
 #elif defined(EMSCRIPTEN) || defined(__EMSCRIPTEN__)
 #define IPL_OS_WASM
+#elif defined(__ZEPHYR__)
+#define IPL_OS_ZEPHYR
 #else
 #pragma message "WARNING: Unsupported OS!"
 #endif
@@ -51,6 +53,28 @@
 #define IPL_CPU_ARMV7
 #elif defined(_M_ARM64) || defined(__aarch64__)
 #define IPL_CPU_ARM64
+#elif defined(__XTENSA__) || defined(__xtensa__)
+#define IPL_CPU_XTENSA
+#if defined(__has_include)
+#if __has_include(<xtensa/config/core-isa.h>)
+#include <xtensa/config/core-isa.h>
+#endif
+#endif
+#if defined(XCHAL_HAVE_HIFI5) && XCHAL_HAVE_HIFI5
+#define IPL_XTENSA_HIFI5 1
+#endif
+#if defined(XCHAL_HAVE_HIFI5_VFPU) && XCHAL_HAVE_HIFI5_VFPU
+#define IPL_XTENSA_HIFI5_VFPU 1
+#endif
+#if defined(XCHAL_HAVE_HIFI4) && XCHAL_HAVE_HIFI4
+#define IPL_XTENSA_HIFI4 1
+#endif
+#if defined(XCHAL_HAVE_HIFI4_VFPU) && XCHAL_HAVE_HIFI4_VFPU
+#define IPL_XTENSA_HIFI4_VFPU 1
+#endif
+#if defined(XCHAL_HAVE_HIFI3) && XCHAL_HAVE_HIFI3
+#define IPL_XTENSA_HIFI3 1
+#endif
 #else
 #pragma message "WARNING: Unsupported CPU architecture!"
 #endif

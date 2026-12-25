@@ -17,12 +17,29 @@
 #pragma once
 
 #include "audio_buffer.h"
+#include "bands.h"
 #include "delay_effect.h"
+#if !defined(IPL_EMBEDDED_DSP)
 #include "direct_simulator.h"
+#endif
 #include "eq_effect.h"
 #include "gain_effect.h"
 
 namespace ipl {
+
+#if defined(IPL_EMBEDDED_DSP)
+// Describes the properties of a direct sound path (standalone definition for
+// DSP-only builds that do not include ray-tracing / scene simulation headers).
+struct DirectSoundPath
+{
+    float distanceAttenuation;
+    float airAbsorption[Bands::kNumBands];
+    float delay;
+    float occlusion;
+    float transmission[Bands::kNumBands];
+    float directivity;
+};
+#endif
 
 // --------------------------------------------------------------------------------------------------------------------
 // DirectEffect

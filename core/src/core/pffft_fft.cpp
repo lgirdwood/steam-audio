@@ -51,7 +51,7 @@ FFT::FFT(int size,
     if (!mState->setup)
     {
         gLog().message(MessageSeverity::Error, "Unable to create PFFFT setup (size == %d).", numRealSamples);
-        throw Exception(Status::Initialization);
+        IPL_THROW(Status::Initialization);
     }
 
     mState->work.resize((domain == FFTDomain::Real) ? numRealSamples : (2 * numRealSamples));

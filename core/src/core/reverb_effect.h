@@ -21,9 +21,18 @@
 #include "delay.h"
 #include "iir.h"
 #include "matrix.h"
+#if !defined(IPL_EMBEDDED_DSP)
 #include "reverb_estimator.h"
+#endif
 
 namespace ipl {
+
+#if defined(IPL_EMBEDDED_DSP)
+struct Reverb
+{
+    float reverbTimes[Bands::kNumBands];
+};
+#endif
 
 // --------------------------------------------------------------------------------------------------------------------
 // ReverbEffect

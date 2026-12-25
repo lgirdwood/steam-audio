@@ -49,7 +49,7 @@ void* Memory::allocate(size_t size,
     }
 
     if (!pointer && size > 0)
-        throw Exception(Status::OutOfMemory);
+        IPL_THROW(Status::OutOfMemory);
 
     return pointer;
 }

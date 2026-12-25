@@ -18,7 +18,11 @@
 
 #include <assert.h>
 
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
 #include <exception>
+#else
+#include <cstdlib>
+#endif
 
 namespace ipl {
 
@@ -34,6 +38,8 @@ enum class Status
     OutOfMemory,
     Initialization
 };
+
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
 
 // Base exception class. Each exception contains an equivalent status code, as well as any class-specific information
 // that may be suitable.
@@ -53,5 +59,33 @@ public:
 private:
     Status mStatus; // The equivalent status code.
 };
+
+#if !defined(IPL_THROW)
+#define IPL_THROW(status) throw ::ipl::Exception(status)
+#endif
+
+#else
+
+class Exception
+{
+public:
+    Exception(Status status)
+        : mStatus(status)
+    {}
+
+    Status status() const
+    {
+        return mStatus;
+    }
+
+private:
+    Status mStatus;
+};
+
+#if !defined(IPL_THROW)
+#define IPL_THROW(status) std::abort()
+#endif
+
+#endif
 
 }

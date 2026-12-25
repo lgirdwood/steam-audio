@@ -39,7 +39,11 @@ ReverbEffect::ReverbEffect(const AudioSettings& audioSettings)
     mTailDispatch = &ReverbEffect::tail_float4;
 #endif
 
+#if defined(IPL_EMBEDDED_DSP)
+    calcDelaysForReverbTime(3.0f);
+#else
     calcDelaysForReverbTime(10.0f);
+#endif
     for (auto i = 0; i < kNumDelays; ++i)
     {
         mDelayLines[i].resize(mDelayValues[i], audioSettings.frameSize);

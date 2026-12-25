@@ -769,7 +769,7 @@ void leastSquares(const DynamicMatrix<T>& A,
                   const DynamicMatrix<T>& b,
                   DynamicMatrix<T>& x)
 {
-    throw Exception(Status::Failure);
+    IPL_THROW(Status::Failure);
 }
 
 // Calculates the least squares solution of a linear system of equations, Ax = b, with L1 regularization.
@@ -778,7 +778,7 @@ void leastSquaresL1(const DynamicMatrix<T>& A,
                     const DynamicMatrix<T>& b,
                     T* x)
 {
-    throw Exception(Status::Failure);
+    IPL_THROW(Status::Failure);
 }
 
 typedef DynamicMatrix<float> DynamicMatrixf;
