@@ -162,6 +162,30 @@ void ArrayMath::multiply(int size,
         vst2q_f32(&outData[i], c);
     }
 
+#elif defined(IPL_CPU_XTENSA)
+
+    simdArraySizeAsReal = arraySizeAsReal & ~7;
+
+    for (auto i = 0; i < simdArraySizeAsReal; i += 8)
+    {
+        auto ar = float4::set(in1Data[i + 0], in1Data[i + 2], in1Data[i + 4], in1Data[i + 6]);
+        auto ai = float4::set(in1Data[i + 1], in1Data[i + 3], in1Data[i + 5], in1Data[i + 7]);
+        auto br = float4::set(in2Data[i + 0], in2Data[i + 2], in2Data[i + 4], in2Data[i + 6]);
+        auto bi = float4::set(in2Data[i + 1], in2Data[i + 3], in2Data[i + 5], in2Data[i + 7]);
+
+        auto cr = float4::fms(float4::mul(ar, br), ai, bi);
+        auto ci = float4::fma(float4::mul(ar, bi), ai, br);
+
+        alignas(16) float rr[4], ri[4];
+        float4::store(rr, cr);
+        float4::store(ri, ci);
+
+        outData[i + 0] = rr[0]; outData[i + 1] = ri[0];
+        outData[i + 2] = rr[1]; outData[i + 3] = ri[1];
+        outData[i + 4] = rr[2]; outData[i + 5] = ri[2];
+        outData[i + 6] = rr[3]; outData[i + 7] = ri[3];
+    }
+
 #endif
 
     for (auto i = simdArraySizeAsReal / 2; i < size; ++i)
@@ -185,7 +209,11 @@ void ArrayMath::multiplyAccumulate(int size,
             auto x2 = float4::load(&in2[i]);
             auto y = float4::load(&accum[i]);
 
+#if defined(IPL_CPU_XTENSA)
+            y = float4::fma(y, x1, x2);
+#else
             y = float4::add(y, float4::mul(x1, x2));
+#endif
 
             float4::store(&accum[i], y);
         }
@@ -198,7 +226,11 @@ void ArrayMath::multiplyAccumulate(int size,
             auto x2 = float4::loadu(&in2[i]);
             auto y = float4::loadu(&accum[i]);
 
+#if defined(IPL_CPU_XTENSA)
+            y = float4::fma(y, x1, x2);
+#else
             y = float4::add(y, float4::mul(x1, x2));
+#endif
 
             float4::storeu(&accum[i], y);
         }
@@ -279,6 +311,32 @@ void ArrayMath::multiplyAccumulate(int size,
         vst2q_f32(&outData[i], c);
     }
 
+#elif defined(IPL_CPU_XTENSA)
+
+    simdArraySizeAsReal = arraySizeAsReal & ~7;
+
+    for (auto i = 0; i < simdArraySizeAsReal; i += 8)
+    {
+        auto ar = float4::set(in1Data[i + 0], in1Data[i + 2], in1Data[i + 4], in1Data[i + 6]);
+        auto ai = float4::set(in1Data[i + 1], in1Data[i + 3], in1Data[i + 5], in1Data[i + 7]);
+        auto br = float4::set(in2Data[i + 0], in2Data[i + 2], in2Data[i + 4], in2Data[i + 6]);
+        auto bi = float4::set(in2Data[i + 1], in2Data[i + 3], in2Data[i + 5], in2Data[i + 7]);
+        auto cr = float4::set(outData[i + 0], outData[i + 2], outData[i + 4], outData[i + 6]);
+        auto ci = float4::set(outData[i + 1], outData[i + 3], outData[i + 5], outData[i + 7]);
+
+        cr = float4::fms(float4::fma(cr, ar, br), ai, bi);
+        ci = float4::fma(float4::fma(ci, ar, bi), ai, br);
+
+        alignas(16) float rr[4], ri[4];
+        float4::store(rr, cr);
+        float4::store(ri, ci);
+
+        outData[i + 0] = rr[0]; outData[i + 1] = ri[0];
+        outData[i + 2] = rr[1]; outData[i + 3] = ri[1];
+        outData[i + 4] = rr[2]; outData[i + 5] = ri[2];
+        outData[i + 6] = rr[3]; outData[i + 7] = ri[3];
+    }
+
 #endif
 
     for (auto i = simdArraySizeAsReal / 2; i < size; ++i)
@@ -339,7 +397,11 @@ void ArrayMath::scaleAccumulate(int size,
             auto x = float4::load(&in[i]);
             auto y = float4::load(&out[i]);
 
+#if defined(IPL_CPU_XTENSA)
+            y = float4::fma(y, x, simdScalar);
+#else
             y = float4::add(y, float4::mul(x, simdScalar));
+#endif
 
             float4::store(&out[i], y);
         }
@@ -351,7 +413,11 @@ void ArrayMath::scaleAccumulate(int size,
             auto x = float4::loadu(&in[i]);
             auto y = float4::loadu(&out[i]);
 
+#if defined(IPL_CPU_XTENSA)
+            y = float4::fma(y, x, simdScalar);
+#else
             y = float4::add(y, float4::mul(x, simdScalar));
+#endif
 
             float4::storeu(&out[i], y);
         }

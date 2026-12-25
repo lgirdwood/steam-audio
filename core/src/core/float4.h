@@ -26,6 +26,8 @@
 #include "sse_float4.h"
 #elif (defined(IPL_CPU_ARMV7) || defined(IPL_CPU_ARM64))
 #include "neon_float4.h"
+#elif defined(IPL_CPU_XTENSA)
+#include "hifi_float4.h"
 #endif
 
 namespace ipl {
@@ -41,7 +43,7 @@ namespace float4
 
 }
 
-#if defined(IPL_OS_WINDOWS)
+#if defined(IPL_OS_WINDOWS) || defined(IPL_CPU_XTENSA)
 
 namespace ipl {
 
