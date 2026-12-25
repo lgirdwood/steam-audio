@@ -14,6 +14,8 @@
 // limitations under the License.
 //
 
+#if !defined(IPL_ENABLE_HIFI_FFT)
+
 #include "fft.h"
 
 #include <pffft.h>
@@ -112,3 +114,5 @@ void FFT::applyInverse(const complex_t* spectrum,
 }
 
 }
+
+#endif
