@@ -68,8 +68,13 @@ FFT::~FFT()
 void FFT::applyForward(const float* signal,
                        complex_t* spectrum) const
 {
-    memcpy(mState->signalReal.data(), signal, numRealSamples * sizeof(float));
-    pffft_transform_ordered(mState->setup, mState->signalReal.data(), reinterpret_cast<float*>(mState->spectrum.data()), mState->work.data(), PFFFT_FORWARD);
+    const float* inPtr = signal;
+    if (!float4::isAligned(signal))
+    {
+        memcpy(mState->signalReal.data(), signal, numRealSamples * sizeof(float));
+        inPtr = mState->signalReal.data();
+    }
+    pffft_transform_ordered(mState->setup, inPtr, reinterpret_cast<float*>(mState->spectrum.data()), mState->work.data(), PFFFT_FORWARD);
     memcpy(spectrum, mState->spectrum.data(), numComplexSamples * sizeof(complex_t));
 
     spectrum[numComplexSamples - 1].real(spectrum[0].imag());

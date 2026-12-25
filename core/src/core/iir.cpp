@@ -185,19 +185,19 @@ IIR2 IIR2::highShelf(float cutoffFrequency,
 {
     IIR2 result;
 
-    const auto w0 = 2.0 * Math::kPiD * cutoffFrequency / samplingRate;
-    const auto cw0 = cos(w0);
-    const auto sw0 = sin(w0);
-    const auto alpha = sw0 / (2.0 * Q);
-    const auto A = sqrt(gain);
+    const auto w0 = 2.0f * Math::kPi * cutoffFrequency / samplingRate;
+    const auto cw0 = cosf(w0);
+    const auto sw0 = sinf(w0);
+    const auto alpha = sw0 / (2.0f * Q);
+    const auto A = sqrtf(gain);
 
-    auto a0 = (A + 1.0) - (A - 1.0) * cw0 + 2.0 * sqrt(A) * alpha;
-    result.a1 = 2.0 * ((A - 1.0) - (A + 1.0) * cw0);
-    result.a2 = (A + 1.0) - (A - 1.0) * cw0 - 2.0 * sqrt(A) * alpha;
+    auto a0 = (A + 1.0f) - (A - 1.0f) * cw0 + 2.0f * sqrtf(A) * alpha;
+    result.a1 = 2.0f * ((A - 1.0f) - (A + 1.0f) * cw0);
+    result.a2 = (A + 1.0f) - (A - 1.0f) * cw0 - 2.0f * sqrtf(A) * alpha;
 
-    result.b0 = A * ((A + 1.0) + (A - 1.0) * cw0 + 2.0 * sqrt(A) * alpha);
-    result.b1 = -2.0 * A * ((A - 1.0) + (A + 1.0) * cw0);
-    result.b2 = A * ((A + 1.0) + (A - 1.0) * cw0 - 2.0 * sqrt(A) * alpha);
+    result.b0 = A * ((A + 1.0f) + (A - 1.0f) * cw0 + 2.0f * sqrtf(A) * alpha);
+    result.b1 = -2.0f * A * ((A - 1.0f) + (A + 1.0f) * cw0);
+    result.b2 = A * ((A + 1.0f) + (A - 1.0f) * cw0 - 2.0f * sqrtf(A) * alpha);
 
     result.a1 /= a0;
     result.a2 /= a0;
@@ -413,6 +413,37 @@ void IIR2Filterer::apply_float4(int size,
                                const float* in,
                                float* out)
 {
+#if defined(IPL_CPU_XTENSA) && !defined(IPL_HIFI_USE_SX4)
+    // Register-cached Direct Form I biquad: keeps all 5 coefficients and 4 state
+    // values in Xtensa's 16 FP registers with zero spills and 5 FMAs/sample.
+    const float b0 = mFilter.b0;
+    const float b1 = mFilter.b1;
+    const float b2 = mFilter.b2;
+    const float ma1 = -mFilter.a1;
+    const float ma2 = -mFilter.a2;
+
+    float xm1 = mXm1;
+    float xm2 = mXm2;
+    float ym1 = mYm1;
+    float ym2 = mYm2;
+
+    for (auto i = 0; i < size; ++i)
+    {
+        float x = in[i] + 1e-9f;
+        float y = b0 * x + b1 * xm1 + b2 * xm2 + ma1 * ym1 + ma2 * ym2;
+        xm2 = xm1;
+        xm1 = x;
+        ym2 = ym1;
+        ym1 = y;
+        out[i] = y;
+    }
+
+    mXm1 = xm1;
+    mXm2 = xm2;
+    mYm1 = ym1;
+    mYm2 = ym2;
+    return;
+#else
     auto coeffxp3 = float4::load(&mCoeffs4[0][0]);
     auto coeffxp2 = float4::load(&mCoeffs4[1][0]);
     auto coeffxp1 = float4::load(&mCoeffs4[2][0]);
@@ -474,6 +505,7 @@ void IIR2Filterer::apply_float4(int size,
     {
         out[i] = apply(in[i]);
     }
+#endif
 }
 
 
