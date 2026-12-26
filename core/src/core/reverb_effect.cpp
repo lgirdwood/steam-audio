@@ -244,17 +244,11 @@ void ReverbEffect::apply_float4(const float* reverbTimes,
 
     ArrayMath::scale(mFrameSize, mXOld[0], 1.0f / kNumDelays, mXOld[0]);
 
-    for (auto i = 0; i < mFrameSize; i += 4)
+    for (auto j = 0; j < kNumAllpasses; ++j)
     {
-        xOld[0] = float4::loadu(&mXOld[0][i]);
-
-        for (auto j = 0; j < kNumAllpasses; ++j)
-        {
-            xOld[0] = mAllpass[j].apply(xOld[0]);
-        }
-
-        float4::storeu(&out[i], xOld[0]);
+        mAllpass[j].apply(mFrameSize, mXOld[0]);
     }
+    memcpy(out, mXOld[0], mFrameSize * sizeof(float));
 
     for (auto i = 0; i < Bands::kNumBands; ++i)
     {
@@ -303,17 +297,11 @@ void ReverbEffect::tail_float4(float* out)
 
     ArrayMath::scale(mFrameSize, mXOld[0], 1.0f / kNumDelays, mXOld[0]);
 
-    for (auto i = 0; i < mFrameSize; i += 4)
+    for (auto j = 0; j < kNumAllpasses; ++j)
     {
-        xOld[0] = float4::loadu(&mXOld[0][i]);
-
-        for (auto j = 0; j < kNumAllpasses; ++j)
-        {
-            xOld[0] = mAllpass[j].apply(xOld[0]);
-        }
-
-        float4::storeu(&out[i], xOld[0]);
+        mAllpass[j].apply(mFrameSize, mXOld[0]);
     }
+    memcpy(out, mXOld[0], mFrameSize * sizeof(float));
 
     for (auto i = 0; i < Bands::kNumBands; ++i)
     {
@@ -371,39 +359,44 @@ void ReverbEffect::calcToneCorrectionGains(const float* reverbTimes,
 void ReverbEffect::multiplyHadamardMatrix(const float4_t* in,
                                           float4_t* out)
 {
-    // 4-stage Fast Walsh-Hadamard Transform (64 float4 ops vs 256 naive)
-    float4_t a[kNumDelays];
-    float4_t b[kNumDelays];
-
-    // Stage 1: stride 1
+    // True in-place 4-stage Fast Walsh-Hadamard Transform (64 float4 ops, zero temp arrays)
+    // Stage 1: stride 1 (in -> out)
     for (auto i = 0; i < kNumDelays; i += 2)
     {
-        a[i]     = float4::add(in[i], in[i + 1]);
-        a[i + 1] = float4::sub(in[i], in[i + 1]);
+        const auto x0 = in[i];
+        const auto x1 = in[i + 1];
+        out[i]     = float4::add(x0, x1);
+        out[i + 1] = float4::sub(x0, x1);
     }
-    // Stage 2: stride 2
+    // Stage 2: stride 2 (in-place on out)
     for (auto i = 0; i < kNumDelays; i += 4)
     {
-        b[i]     = float4::add(a[i],     a[i + 2]);
-        b[i + 2] = float4::sub(a[i],     a[i + 2]);
-        b[i + 1] = float4::add(a[i + 1], a[i + 3]);
-        b[i + 3] = float4::sub(a[i + 1], a[i + 3]);
+        const auto a0 = out[i],     a2 = out[i + 2];
+        const auto a1 = out[i + 1], a3 = out[i + 3];
+        out[i]     = float4::add(a0, a2);
+        out[i + 2] = float4::sub(a0, a2);
+        out[i + 1] = float4::add(a1, a3);
+        out[i + 3] = float4::sub(a1, a3);
     }
-    // Stage 3: stride 4
+    // Stage 3: stride 4 (in-place on out)
     for (auto i = 0; i < kNumDelays; i += 8)
     {
         for (auto j = 0; j < 4; ++j)
         {
-            a[i + j]     = float4::add(b[i + j], b[i + j + 4]);
-            a[i + j + 4] = float4::sub(b[i + j], b[i + j + 4]);
+            const auto b0 = out[i + j];
+            const auto b1 = out[i + j + 4];
+            out[i + j]     = float4::add(b0, b1);
+            out[i + j + 4] = float4::sub(b0, b1);
         }
     }
-    // Stage 4: stride 8 + 0.25f normalization
+    // Stage 4: stride 8 + 0.25f normalization (in-place on out)
     const auto scale = float4::set1(0.25f);
     for (auto j = 0; j < 8; ++j)
     {
-        out[j]     = float4::mul(float4::add(a[j], a[j + 8]), scale);
-        out[j + 8] = float4::mul(float4::sub(a[j], a[j + 8]), scale);
+        const auto c0 = out[j];
+        const auto c1 = out[j + 8];
+        out[j]     = float4::mul(float4::add(c0, c1), scale);
+        out[j + 8] = float4::mul(float4::sub(c0, c1), scale);
     }
 }
 

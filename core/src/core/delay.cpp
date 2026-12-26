@@ -207,4 +207,39 @@ float4_t Allpass::apply(float4_t x)
     return float4::add(float4::mul(float4::set1(mB0), v), vm);
 }
 
+void Allpass::apply(int size,
+                    float* __restrict data)
+{
+    const float am = mAm;
+    const float b0 = mB0;
+    const int ringSize = mDelay.size();
+
+    if (ringSize <= 0)
+        return;
+
+    // Process in chunks <= ringSize so get(chunk) and put(chunk) never overlap
+    float vmBuf[256];
+    float vBuf[256];
+    const int maxChunk = (ringSize < 256) ? ringSize : 256;
+
+    int offset = 0;
+    while (offset < size)
+    {
+        const int chunk = ((size - offset) < maxChunk) ? (size - offset) : maxChunk;
+        mDelay.get(chunk, vmBuf);
+
+        float* __restrict d = data + offset;
+        for (int i = 0; i < chunk; ++i)
+        {
+            const float vm = vmBuf[i];
+            const float v = d[i] - am * vm;
+            vBuf[i] = v;
+            d[i] = b0 * v + vm;
+        }
+
+        mDelay.put(chunk, vBuf);
+        offset += chunk;
+    }
+}
+
 }

@@ -64,6 +64,8 @@ public:
     void put(int numSamples,
              const float* in);
 
+    int size() const { return static_cast<int>(mRingBuffer.size(0)); }
+
 private:
     Array<float> mRingBuffer;
     int mCursor;
@@ -93,6 +95,9 @@ public:
     float apply(float x);
 
     float4_t apply(float4_t x);
+
+    void apply(int size,
+               float* data);
 
 #if defined(IPL_ENABLE_FLOAT8)
     float8_t IPL_FLOAT8_ATTR apply(float8_t x);

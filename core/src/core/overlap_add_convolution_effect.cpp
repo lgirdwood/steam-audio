@@ -78,12 +78,8 @@ AudioEffectState OverlapAddConvolutionEffect::apply(const OverlapAddConvolutionE
     }
     else
     {
-        // Populated to avoid any discontinuity when using per channel vs. all channel apply.
-        for (auto i = 0; i < mNumChannels; ++i)
-        {
-            memcpy(mDry[i], &mDry[i][mFrameSize], (mFrameSize / 4) * sizeof(float));
-            memcpy(&mDry[i][mFrameSize / 4], in[0], mFrameSize * sizeof(float));
-        }
+        memcpy(mDry[0], &mDry[0][mFrameSize], (mFrameSize / 4) * sizeof(float));
+        memcpy(&mDry[0][mFrameSize / 4], in[0], mFrameSize * sizeof(float));
 
         ArrayMath::multiply(static_cast<int>(mWindow.size(0)), mDry[0], mWindow.data(), mWindowedDry.data());
         mFFT.applyForward(mWindowedDry.data(), mFFTWindowedDry.data());

@@ -225,19 +225,18 @@ static inline void cfftExec(int n,
                 }
             }
 
-            // j = 1 .. q-1 (unit-stride sequential twiddle pointer)
+            // j = 1 .. q-1 (unit-stride sequential twiddle & data pointers)
             const float* __restrict tw = stwBase;
-            for (int j = 1; j < q; ++j, tw += 6)
+            float* __restrict p0 = data + ((i + 1) << 1);
+            float* __restrict p1 = data + ((i + 1 + q) << 1);
+            float* __restrict p2 = data + ((i + 1 + q2) << 1);
+            float* __restrict p3 = data + ((i + 1 + q3) << 1);
+            for (int j = 1; j < q; ++j, tw += 6, p0 += 2, p1 += 2, p2 += 2, p3 += 2)
             {
-                const int i0 = (i + j) << 1;
-                const int i1 = (i + j + q) << 1;
-                const int i2 = (i + j + q2) << 1;
-                const int i3 = (i + j + q3) << 1;
-
-                const float x0r = data[i0], x0i = data[i0 + 1];
-                const float x1r = data[i1], x1i = data[i1 + 1];
-                const float x2r = data[i2], x2i = data[i2 + 1];
-                const float x3r = data[i3], x3i = data[i3 + 1];
+                const float x0r = p0[0], x0i = p0[1];
+                const float x1r = p1[0], x1i = p1[1];
+                const float x2r = p2[0], x2i = p2[1];
+                const float x3r = p3[0], x3i = p3[1];
 
                 const float w1r = tw[0], w1i = Inverse ? -tw[1] : tw[1];
                 const float w2r = tw[2], w2i = Inverse ? -tw[3] : tw[3];
@@ -256,23 +255,23 @@ static inline void cfftExec(int n,
                 const float a2r = t2r + t3r, a2i = t2i + t3i;
                 const float a3r = t2r - t3r, a3i = t2i - t3i;
 
-                data[i0]     = a0r + a2r;
-                data[i0 + 1] = a0i + a2i;
-                data[i2]     = a0r - a2r;
-                data[i2 + 1] = a0i - a2i;
+                p0[0] = a0r + a2r;
+                p0[1] = a0i + a2i;
+                p2[0] = a0r - a2r;
+                p2[1] = a0i - a2i;
                 if (!Inverse)
                 {
-                    data[i1]     = a1r + a3i;
-                    data[i1 + 1] = a1i - a3r;
-                    data[i3]     = a1r - a3i;
-                    data[i3 + 1] = a1i + a3r;
+                    p1[0] = a1r + a3i;
+                    p1[1] = a1i - a3r;
+                    p3[0] = a1r - a3i;
+                    p3[1] = a1i + a3r;
                 }
                 else
                 {
-                    data[i1]     = a1r - a3i;
-                    data[i1 + 1] = a1i + a3r;
-                    data[i3]     = a1r + a3i;
-                    data[i3 + 1] = a1i - a3r;
+                    p1[0] = a1r - a3i;
+                    p1[1] = a1i + a3r;
+                    p3[0] = a1r + a3i;
+                    p3[1] = a1i - a3r;
                 }
             }
         }

@@ -414,8 +414,9 @@ void IIR2Filterer::apply_float4(int size,
                                float* out)
 {
 #if defined(IPL_CPU_XTENSA) && !defined(IPL_HIFI_USE_SX4)
-    // Register-cached Direct Form I biquad: keeps all 5 coefficients and 4 state
-    // values in Xtensa's 16 FP registers with zero spills and 5 FMAs/sample.
+    // Register-cached 2x-unrolled Direct Form I biquad: keeps all 5 coefficients
+    // and 4 state values in Xtensa's 16 FP registers with zero spills and zero
+    // per-sample state-shift moves.
     const float b0 = mFilter.b0;
     const float b1 = mFilter.b1;
     const float b2 = mFilter.b2;
@@ -427,15 +428,35 @@ void IIR2Filterer::apply_float4(int size,
     float ym1 = mYm1;
     float ym2 = mYm2;
 
-    for (auto i = 0; i < size; ++i)
+    const float* __restrict pin = in;
+    float* __restrict pout = out;
+    const int n2 = size & ~1;
+
+    for (auto i = 0; i < n2; i += 2)
     {
-        float x = in[i] + 1e-9f;
-        float y = b0 * x + b1 * xm1 + b2 * xm2 + ma1 * ym1 + ma2 * ym2;
+        const float x0 = pin[i] + 1e-9f;
+        const float y0 = b0 * x0 + b1 * xm1 + b2 * xm2 + ma1 * ym1 + ma2 * ym2;
+        pout[i] = y0;
+
+        const float x1 = pin[i + 1] + 1e-9f;
+        const float y1 = b0 * x1 + b1 * x0 + b2 * xm1 + ma1 * y0 + ma2 * ym1;
+        pout[i + 1] = y1;
+
+        xm2 = x0;
+        xm1 = x1;
+        ym2 = y0;
+        ym1 = y1;
+    }
+
+    if (n2 < size)
+    {
+        const float x = pin[n2] + 1e-9f;
+        const float y = b0 * x + b1 * xm1 + b2 * xm2 + ma1 * ym1 + ma2 * ym2;
         xm2 = xm1;
         xm1 = x;
         ym2 = ym1;
         ym1 = y;
-        out[i] = y;
+        pout[n2] = y;
     }
 
     mXm1 = xm1;
