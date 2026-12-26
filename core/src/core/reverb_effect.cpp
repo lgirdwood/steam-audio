@@ -144,45 +144,63 @@ void ReverbEffect::apply_float4(const float* reverbTimes,
 
     memset(out, 0, mFrameSize * sizeof(float));
 
-    for (auto i = 0; i < kNumDelays; ++i)
+    bool reverbChanged = mIsFirstFrame;
+    if (!reverbChanged)
     {
-        float absorptiveGains[Bands::kNumBands];
-        calcAbsorptiveGains(clampedReverbTimes, mDelayValues[i], absorptiveGains);
+        for (auto i = 0; i < Bands::kNumBands; ++i)
+        {
+            if (clampedReverbTimes[i] != std::max(0.1f, mPrevReverb.reverbTimes[i]))
+            {
+                reverbChanged = true;
+                break;
+            }
+        }
+    }
+
+    if (reverbChanged)
+    {
+        for (auto i = 0; i < kNumDelays; ++i)
+        {
+            float absorptiveGains[Bands::kNumBands];
+            calcAbsorptiveGains(clampedReverbTimes, mDelayValues[i], absorptiveGains);
+
+            IIR iir[Bands::kNumBands];
+            for (auto j = 0; j < Bands::kNumBands; ++j)
+            {
+                if (j == 0)
+                    iir[j] = IIR::lowShelf(Bands::kHighCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
+                else if (j == Bands::kNumBands - 1)
+                    iir[j] = IIR::highShelf(Bands::kLowCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
+                else
+                    iir[j] = IIR::peaking(Bands::kLowCutoffFrequencies[j], Bands::kHighCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
+            }
+
+            for (auto j = 0; j < Bands::kNumBands; ++j)
+            {
+                mAbsorptive[i][j][mCurrent].setFilter(iir[j]);
+            }
+        }
+
+        float toneCorrectionGains[Bands::kNumBands];
+        calcToneCorrectionGains(clampedReverbTimes, toneCorrectionGains);
 
         IIR iir[Bands::kNumBands];
         for (auto j = 0; j < Bands::kNumBands; ++j)
         {
             if (j == 0)
-                iir[j] = IIR::lowShelf(Bands::kHighCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
+                iir[j] = IIR::lowShelf(Bands::kHighCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
             else if (j == Bands::kNumBands - 1)
-                iir[j] = IIR::highShelf(Bands::kLowCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
+                iir[j] = IIR::highShelf(Bands::kLowCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
             else
-                iir[j] = IIR::peaking(Bands::kLowCutoffFrequencies[j], Bands::kHighCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
+                iir[j] = IIR::peaking(Bands::kLowCutoffFrequencies[j], Bands::kHighCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
         }
 
-        for (auto j = 0; j < Bands::kNumBands; ++j)
+        for (auto i = 0; i < Bands::kNumBands; ++i)
         {
-            mAbsorptive[i][j][mCurrent].setFilter(iir[j]);
+            mToneCorrection[i][mCurrent].setFilter(iir[i]);
         }
-    }
 
-    float toneCorrectionGains[Bands::kNumBands];
-    calcToneCorrectionGains(clampedReverbTimes, toneCorrectionGains);
-
-    IIR iir[Bands::kNumBands];
-    for (auto j = 0; j < Bands::kNumBands; ++j)
-    {
-        if (j == 0)
-            iir[j] = IIR::lowShelf(Bands::kHighCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
-        else if (j == Bands::kNumBands - 1)
-            iir[j] = IIR::highShelf(Bands::kLowCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
-        else
-            iir[j] = IIR::peaking(Bands::kLowCutoffFrequencies[j], Bands::kHighCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
-    }
-
-    for (auto i = 0; i < Bands::kNumBands; ++i)
-    {
-        mToneCorrection[i][mCurrent].setFilter(iir[i]);
+        mIsFirstFrame = false;
     }
 
     for (auto i = 0; i < kNumDelays; ++i)
@@ -353,26 +371,39 @@ void ReverbEffect::calcToneCorrectionGains(const float* reverbTimes,
 void ReverbEffect::multiplyHadamardMatrix(const float4_t* in,
                                           float4_t* out)
 {
-    out[0]  = in[0] + in[1] + in[2] + in[3] + in[4] + in[5] + in[6] + in[7] + in[8] + in[9] + in[10] + in[11] + in[12] + in[13] + in[14] + in[15];
-    out[1]  = in[0] - in[1] + in[2] - in[3] + in[4] - in[5] + in[6] - in[7] + in[8] - in[9] + in[10] - in[11] + in[12] - in[13] + in[14] - in[15];
-    out[2]  = in[0] + in[1] - in[2] - in[3] + in[4] + in[5] - in[6] - in[7] + in[8] + in[9] - in[10] - in[11] + in[12] + in[13] - in[14] - in[15];
-    out[3]  = in[0] - in[1] - in[2] + in[3] + in[4] - in[5] - in[6] + in[7] + in[8] - in[9] - in[10] + in[11] + in[12] - in[13] - in[14] + in[15];
-    out[4]  = in[0] + in[1] + in[2] + in[3] - in[4] - in[5] - in[6] - in[7] + in[8] + in[9] + in[10] + in[11] - in[12] - in[13] - in[14] - in[15];
-    out[5]  = in[0] - in[1] + in[2] - in[3] - in[4] + in[5] - in[6] + in[7] + in[8] - in[9] + in[10] - in[11] - in[12] + in[13] - in[14] + in[15];
-    out[6]  = in[0] + in[1] - in[2] - in[3] - in[4] - in[5] + in[6] + in[7] + in[8] + in[9] - in[10] - in[11] - in[12] - in[13] + in[14] + in[15];
-    out[7]  = in[0] - in[1] - in[2] + in[3] - in[4] + in[5] + in[6] - in[7] + in[8] - in[9] - in[10] + in[11] - in[12] + in[13] + in[14] - in[15];
-    out[8]  = in[0] + in[1] + in[2] + in[3] + in[4] + in[5] + in[6] + in[7] - in[8] - in[9] - in[10] - in[11] - in[12] - in[13] - in[14] - in[15];
-    out[9]  = in[0] - in[1] + in[2] - in[3] + in[4] - in[5] + in[6] - in[7] - in[8] + in[9] - in[10] + in[11] - in[12] + in[13] - in[14] + in[15];
-    out[10] = in[0] + in[1] - in[2] - in[3] + in[4] + in[5] - in[6] - in[7] - in[8] - in[9] + in[10] + in[11] - in[12] - in[13] + in[14] + in[15];
-    out[11] = in[0] - in[1] - in[2] + in[3] + in[4] - in[5] - in[6] + in[7] - in[8] + in[9] + in[10] - in[11] - in[12] + in[13] + in[14] - in[15];
-    out[12] = in[0] + in[1] + in[2] + in[3] - in[4] - in[5] - in[6] - in[7] - in[8] - in[9] - in[10] - in[11] + in[12] + in[13] + in[14] + in[15];
-    out[13] = in[0] - in[1] + in[2] - in[3] - in[4] + in[5] - in[6] + in[7] - in[8] + in[9] - in[10] + in[11] + in[12] - in[13] + in[14] - in[15];
-    out[14] = in[0] + in[1] - in[2] - in[3] - in[4] - in[5] + in[6] + in[7] - in[8] - in[9] + in[10] + in[11] + in[12] + in[13] - in[14] - in[15];
-    out[15] = in[0] - in[1] - in[2] + in[3] - in[4] + in[5] + in[6] - in[7] - in[8] + in[9] + in[10] - in[11] + in[12] - in[13] - in[14] + in[15];
+    // 4-stage Fast Walsh-Hadamard Transform (64 float4 ops vs 256 naive)
+    float4_t a[kNumDelays];
+    float4_t b[kNumDelays];
 
-    for (auto i = 0; i < kNumDelays; ++i)
+    // Stage 1: stride 1
+    for (auto i = 0; i < kNumDelays; i += 2)
     {
-        out[i] = float4::mul(out[i], float4::set1(0.25f));
+        a[i]     = float4::add(in[i], in[i + 1]);
+        a[i + 1] = float4::sub(in[i], in[i + 1]);
+    }
+    // Stage 2: stride 2
+    for (auto i = 0; i < kNumDelays; i += 4)
+    {
+        b[i]     = float4::add(a[i],     a[i + 2]);
+        b[i + 2] = float4::sub(a[i],     a[i + 2]);
+        b[i + 1] = float4::add(a[i + 1], a[i + 3]);
+        b[i + 3] = float4::sub(a[i + 1], a[i + 3]);
+    }
+    // Stage 3: stride 4
+    for (auto i = 0; i < kNumDelays; i += 8)
+    {
+        for (auto j = 0; j < 4; ++j)
+        {
+            a[i + j]     = float4::add(b[i + j], b[i + j + 4]);
+            a[i + j + 4] = float4::sub(b[i + j], b[i + j + 4]);
+        }
+    }
+    // Stage 4: stride 8 + 0.25f normalization
+    const auto scale = float4::set1(0.25f);
+    for (auto j = 0; j < 8; ++j)
+    {
+        out[j]     = float4::mul(float4::add(a[j], a[j + 8]), scale);
+        out[j + 8] = float4::mul(float4::sub(a[j], a[j + 8]), scale);
     }
 }
 

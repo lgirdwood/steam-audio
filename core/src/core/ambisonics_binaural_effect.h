@@ -58,9 +58,16 @@ private:
     int mFrameSize;
     int mMaxOrder;
     int mHRIRSize;
-    vector<unique_ptr<OverlapAddConvolutionEffect>> mOverlapAddEffects;
-    Array<AudioEffectState> mOverlapAddEffectStates;
-    AudioBuffer mSpatializedChannel;
+    int mNumChannels;
+    int mNumTailSamplesRemaining;
+    unique_ptr<FFT> mFFT;
+    Array<float> mWindow;
+    Array<float> mWindowedDry;
+    Array<complex_t> mFFTWindowedDry;
+    Array<float, 2> mDry;
+    Array<complex_t, 2> mFFTWet;
+    Array<float, 2> mWet;
+    Array<float, 2> mOverlap;
 
     void init(const HRTFDatabase& hrtf);
 };

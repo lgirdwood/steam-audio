@@ -36,6 +36,7 @@ HRTFDatabase::HRTFDatabase(const HRTFSettings& hrtfSettings,
                            int samplingRate,
                            int frameSize)
     : mSamplingRate(samplingRate)
+    , mFrameSize(frameSize)
     , mReferenceLoudness(0.0f)
     , mHRTFMap(HRTFMapFactory::create(hrtfSettings, samplingRate))
     , mFFTInterpolation(mHRTFMap->numSamples())
@@ -48,7 +49,7 @@ HRTFDatabase::HRTFDatabase(const HRTFSettings& hrtfSettings,
     , mInterpolatedHRTFPhase(mFFTInterpolation.numComplexSamples)
     , mInterpolatedHRTF(IHRTFMap::kNumEars, mFFTInterpolation.numComplexSamples)
     , mInterpolatedHRIR(IHRTFMap::kNumEars, mFFTAudioProcessing.numRealSamples)
-    , mAmbisonicsHRTF(IHRTFMap::kNumEars, SphericalHarmonics::numCoeffsForOrder(IHRTFMap::kMaxAmbisonicsOrder), mFFTAudioProcessing.numComplexSamples)
+    , mAmbisonicsReady(false)
 {
     updateReferenceLoudness(hrtfSettings.normType);
     applyVolumeSettings(hrtfSettings.volume, hrtfSettings.normType);
@@ -56,15 +57,31 @@ HRTFDatabase::HRTFDatabase(const HRTFSettings& hrtfSettings,
     extractPeakDelays();
     decomposeToMagnitudePhase(mHRTFMap->hrtfData(), mHRTFMagnitude, mHRTFPhase);
 
+#if !defined(IPL_EMBEDDED_DSP)
+    ensureAmbisonicsHRTFs();
+#endif
+}
+
+void HRTFDatabase::ensureAmbisonicsHRTFs() const
+{
+    if (mAmbisonicsReady)
+        return;
+
+    mAmbisonicsHRTF.resize(IHRTFMap::kNumEars,
+                           SphericalHarmonics::numCoeffsForOrder(IHRTFMap::kMaxAmbisonicsOrder),
+                           mFFTAudioProcessing.numComplexSamples);
+
     const auto& ambisonicsHRIR = mHRTFMap->ambisonicsData();
     if (ambisonicsHRIR.totalSize() == 0)
     {
-        precomputeAmbisonicsHRTFs(samplingRate, frameSize);
+        const_cast<HRTFDatabase*>(this)->precomputeAmbisonicsHRTFs(mSamplingRate, mFrameSize);
     }
     else
     {
-        fourierTransformHRIRs(ambisonicsHRIR, mAmbisonicsHRTF);
+        const_cast<HRTFDatabase*>(this)->fourierTransformHRIRs(ambisonicsHRIR, mAmbisonicsHRTF);
     }
+
+    mAmbisonicsReady = true;
 }
 
 void HRTFDatabase::getHRTFByIndex(int index,
@@ -155,6 +172,9 @@ void HRTFDatabase::interpolatedHRTF(const Vector3f& direction,
 void HRTFDatabase::ambisonicsHRTF(int index,
                                   const complex_t** hrtf) const
 {
+    if (!mAmbisonicsReady)
+        ensureAmbisonicsHRTFs();
+
     for (auto i = 0; i < IHRTFMap::kNumEars; ++i)
     {
         hrtf[i] = mAmbisonicsHRTF[i][index];

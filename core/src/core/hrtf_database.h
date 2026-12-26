@@ -87,6 +87,9 @@ public:
                           HRTFPhaseType phaseType,
                           int* peakDelays = nullptr);
 
+    // Ensures Ambisonics HRTFs are precomputed (called automatically by AmbisonicsBinauralEffect).
+    void ensureAmbisonicsHRTFs() const;
+
     // Returns a precomputed Ambisonics HRTF.
     void ambisonicsHRTF(int index,
                         const complex_t** hrtf) const;
@@ -96,6 +99,7 @@ public:
 
 private:
     int mSamplingRate;
+    int mFrameSize;
     unique_ptr<IHRTFMap> mHRTFMap; // IHRTFMap containing loaded HRTF data.
     FFT mFFTInterpolation; // FFT for interpolation and min-phase conversion. #samples -> #spectrumsamples.
     FFT mFFTAudioProcessing; // FFT for audio processing. #paddedsamples (= #windowedframesamples + #samples - 1) -> #paddedspectrumsamples.
@@ -107,7 +111,8 @@ private:
     Array<float> mInterpolatedHRTFPhase; // Temp. storage for interpolated HRTF phase. #spectrumsamples.
     Array<complex_t, 2> mInterpolatedHRTF; // Interpolated HRTF. #ears * #spectrumsamples.
     Array<float, 2> mInterpolatedHRIR; // Interpolated HRIR. #ears * #paddedsamples. TODO: check
-    Array<complex_t, 3> mAmbisonicsHRTF; // Ambisonics HRTFs. #ears * #coefficients * #paddedspectrumsamples.
+    mutable Array<complex_t, 3> mAmbisonicsHRTF; // Ambisonics HRTFs. #ears * #coefficients * #paddedspectrumsamples.
+    mutable bool mAmbisonicsReady = false;
     float mReferenceLoudness; // Reference loudness of front HRIR.
 
     // Applies a normalization and volume scaling to the loaded HRIRs. Performs no normalization if HRTFNormType::None is selected.

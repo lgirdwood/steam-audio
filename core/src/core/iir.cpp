@@ -773,7 +773,8 @@ IIR IIR::lowPass(float cutoff, int samplingRate)
 {
     IIR result{};
     result.m_iir2 = IIR2::lowPass(cutoff, samplingRate);
-    result.m_iir8 = IIR8::lowPass(cutoff, samplingRate);
+    if (sUseOrder8 || IIRFilterer::sEnableSwitching)
+        result.m_iir8 = IIR8::lowPass(cutoff, samplingRate);
     return result;
 }
 
@@ -781,7 +782,8 @@ IIR IIR::highPass(float cutoff, int samplingRate)
 {
     IIR result{};
     result.m_iir2 = IIR2::highPass(cutoff, samplingRate);
-    result.m_iir8 = IIR8::highPass(cutoff, samplingRate);
+    if (sUseOrder8 || IIRFilterer::sEnableSwitching)
+        result.m_iir8 = IIR8::highPass(cutoff, samplingRate);
     return result;
 }
 
@@ -789,7 +791,8 @@ IIR IIR::bandPass(float lowCutoff, float highCutoff, int samplingRate)
 {
     IIR result{};
     result.m_iir2 = IIR2::bandPass(lowCutoff, highCutoff, samplingRate);
-    result.m_iir8 = IIR8::bandPass(lowCutoff, highCutoff, samplingRate);
+    if (sUseOrder8 || IIRFilterer::sEnableSwitching)
+        result.m_iir8 = IIR8::bandPass(lowCutoff, highCutoff, samplingRate);
     return result;
 }
 
@@ -797,7 +800,8 @@ IIR IIR::lowShelf(float cutoff, float gain, int samplingRate)
 {
     IIR result{};
     result.m_iir2 = IIR2::lowShelf(cutoff, gain, samplingRate);
-    result.m_iir8 = IIR8::lowShelf(cutoff, gain, samplingRate);
+    if (sUseOrder8 || IIRFilterer::sEnableSwitching)
+        result.m_iir8 = IIR8::lowShelf(cutoff, gain, samplingRate);
     return result;
 }
 
@@ -805,7 +809,8 @@ IIR IIR::highShelf(float cutoff, float gain, int samplingRate)
 {
     IIR result{};
     result.m_iir2 = IIR2::highShelf(cutoff, gain, samplingRate);
-    result.m_iir8 = IIR8::highShelf(cutoff, gain, samplingRate);
+    if (sUseOrder8 || IIRFilterer::sEnableSwitching)
+        result.m_iir8 = IIR8::highShelf(cutoff, gain, samplingRate);
     return result;
 }
 
@@ -813,7 +818,8 @@ IIR IIR::peaking(float lowCutoff, float highCutoff, float gain, int samplingRate
 {
     IIR result{};
     result.m_iir2 = IIR2::peaking(lowCutoff, highCutoff, gain, samplingRate);
-    result.m_iir8 = IIR8::peaking(lowCutoff, highCutoff, gain, samplingRate);
+    if (sUseOrder8 || IIRFilterer::sEnableSwitching)
+        result.m_iir8 = IIR8::peaking(lowCutoff, highCutoff, gain, samplingRate);
     return result;
 }
 

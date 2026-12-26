@@ -164,6 +164,7 @@ void ArrayMath::multiply(int size,
 
 #elif defined(IPL_CPU_XTENSA)
 
+#if defined(IPL_HIFI_USE_SX4) || defined(IPL_HIFI_USE_SX2X2) || defined(IPL_HIFI_USE_SX2)
     simdArraySizeAsReal = arraySizeAsReal & ~7;
 
     for (auto i = 0; i < simdArraySizeAsReal; i += 8)
@@ -185,6 +186,26 @@ void ArrayMath::multiply(int size,
         outData[i + 4] = rr[2]; outData[i + 5] = ri[2];
         outData[i + 6] = rr[3]; outData[i + 7] = ri[3];
     }
+#else
+    // Direct register-resident 2x unrolled FMA complex multiply (zero stack bounce)
+    const float* __restrict p1 = in1Data;
+    const float* __restrict p2 = in2Data;
+    float* __restrict po = outData;
+    simdArraySizeAsReal = arraySizeAsReal & ~3;
+
+    for (auto i = 0; i < simdArraySizeAsReal; i += 4)
+    {
+        const float a0r = p1[i + 0], a0i = p1[i + 1];
+        const float b0r = p2[i + 0], b0i = p2[i + 1];
+        const float a1r = p1[i + 2], a1i = p1[i + 3];
+        const float b1r = p2[i + 2], b1i = p2[i + 3];
+
+        po[i + 0] = a0r * b0r - a0i * b0i;
+        po[i + 1] = a0r * b0i + a0i * b0r;
+        po[i + 2] = a1r * b1r - a1i * b1i;
+        po[i + 3] = a1r * b1i + a1i * b1r;
+    }
+#endif
 
 #endif
 
@@ -289,7 +310,7 @@ void ArrayMath::multiplyAccumulate(int size,
 
             auto y = float4::add(float4::mul(b1, x2), float4::mul(b0, float4::mul(b3, b4)));
 
-            y = float4::add(y, float4::load(&outData[i]));
+            y = float4::add(y, float4::loadu(&outData[i]));
 
             float4::storeu(&outData[i], y);
         }
@@ -313,6 +334,7 @@ void ArrayMath::multiplyAccumulate(int size,
 
 #elif defined(IPL_CPU_XTENSA)
 
+#if defined(IPL_HIFI_USE_SX4) || defined(IPL_HIFI_USE_SX2X2) || defined(IPL_HIFI_USE_SX2)
     simdArraySizeAsReal = arraySizeAsReal & ~7;
 
     for (auto i = 0; i < simdArraySizeAsReal; i += 8)
@@ -336,6 +358,26 @@ void ArrayMath::multiplyAccumulate(int size,
         outData[i + 4] = rr[2]; outData[i + 5] = ri[2];
         outData[i + 6] = rr[3]; outData[i + 7] = ri[3];
     }
+#else
+    // Direct register-resident 2x unrolled FMA complex MAC (zero stack bounce)
+    const float* __restrict p1 = in1Data;
+    const float* __restrict p2 = in2Data;
+    float* __restrict po = outData;
+    simdArraySizeAsReal = arraySizeAsReal & ~3;
+
+    for (auto i = 0; i < simdArraySizeAsReal; i += 4)
+    {
+        const float a0r = p1[i + 0], a0i = p1[i + 1];
+        const float b0r = p2[i + 0], b0i = p2[i + 1];
+        const float a1r = p1[i + 2], a1i = p1[i + 3];
+        const float b1r = p2[i + 2], b1i = p2[i + 3];
+
+        po[i + 0] = (po[i + 0] + a0r * b0r) - a0i * b0i;
+        po[i + 1] = (po[i + 1] + a0r * b0i) + a0i * b0r;
+        po[i + 2] = (po[i + 2] + a1r * b1r) - a1i * b1i;
+        po[i + 3] = (po[i + 3] + a1r * b1i) + a1i * b1r;
+    }
+#endif
 
 #endif
 

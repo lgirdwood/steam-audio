@@ -31,27 +31,24 @@ AmbisonicsBinauralEffect::AmbisonicsBinauralEffect(const AudioSettings& audioSet
     : mFrameSize(audioSettings.frameSize)
     , mMaxOrder(effectSettings.maxOrder)
     , mHRIRSize(effectSettings.hrtf->numSamples())
-    , mOverlapAddEffects(SphericalHarmonics::numCoeffsForOrder(effectSettings.maxOrder))
-    , mOverlapAddEffectStates(SphericalHarmonics::numCoeffsForOrder(effectSettings.maxOrder))
-    , mSpatializedChannel(2, audioSettings.frameSize)
+    , mNumChannels(SphericalHarmonics::numCoeffsForOrder(effectSettings.maxOrder))
+    , mNumTailSamplesRemaining(0)
+    , mWindow(audioSettings.frameSize + audioSettings.frameSize / 4)
+    , mDry(SphericalHarmonics::numCoeffsForOrder(effectSettings.maxOrder),
+           audioSettings.frameSize + audioSettings.frameSize / 4)
 {
     PROFILE_FUNCTION();
 
+    WindowFunction::tukey(audioSettings.frameSize, audioSettings.frameSize / 4, mWindow.data());
     init(*effectSettings.hrtf);
     reset();
 }
 
 void AmbisonicsBinauralEffect::reset()
 {
-    for (auto i = 0u; i < mOverlapAddEffects.size(); ++i)
-    {
-        mOverlapAddEffects[i]->reset();
-    }
-
-    for (auto i = 0; i < mOverlapAddEffectStates.totalSize(); ++i)
-    {
-        mOverlapAddEffectStates[i] = AudioEffectState::TailComplete;
-    }
+    mDry.zero();
+    mOverlap.zero();
+    mNumTailSamplesRemaining = 0;
 }
 
 AudioEffectState AmbisonicsBinauralEffect::apply(const AmbisonicsBinauralEffectParams& params,
@@ -69,10 +66,17 @@ AudioEffectState AmbisonicsBinauralEffect::apply(const AmbisonicsBinauralEffectP
         init(*params.hrtf);
     }
 
-    out.makeSilent();
+    const int windowSize = static_cast<int>(mWindow.size(0));
+    const int numComplex = mFFT->numComplexSamples;
+    const int overlapSize = static_cast<int>(mOverlap.size(1));
+
+    // Zero stereo frequency-domain accumulators (2 ears)
+    mFFTWet.zero();
 
     auto cosine = cosf((137.9f * Math::kDegreesToRadians) / (params.order + 1.51f));
 
+    // Forward FFT each Ambisonics channel and accumulate scalar * X_i * H_{i,ear}
+    // in the frequency domain so only 2 inverse FFTs are needed instead of 2*N.
     for (auto l = 0, i = 0; l <= params.order; ++l)
     {
         auto scalar = SphericalHarmonics::legendre(l, cosine);
@@ -82,27 +86,36 @@ AudioEffectState AmbisonicsBinauralEffect::apply(const AmbisonicsBinauralEffectP
             const complex_t* hrtfData[] = { nullptr, nullptr };
             params.hrtf->ambisonicsHRTF(i, hrtfData);
 
-            AudioBuffer channel(in, i);
+            memcpy(mDry[i], &mDry[i][mFrameSize], (mFrameSize / 4) * sizeof(float));
+            memcpy(&mDry[i][mFrameSize / 4], in[i], mFrameSize * sizeof(float));
 
-            OverlapAddConvolutionEffectParams overlapAddParams{};
-            overlapAddParams.fftIR = hrtfData;
+            ArrayMath::multiply(windowSize, mDry[i], mWindow.data(), mWindowedDry.data());
+            mFFT->applyForward(mWindowedDry.data(), mFFTWindowedDry.data());
 
-            mOverlapAddEffectStates[i] = mOverlapAddEffects[i]->apply(overlapAddParams, channel, mSpatializedChannel);
-
-            for (auto j = 0; j < 2; ++j)
+            if (scalar != 1.0f)
             {
-                ArrayMath::scaleAccumulate(mFrameSize, mSpatializedChannel[j], scalar, out[j]);
+                ArrayMath::scale(2 * numComplex,
+                                 reinterpret_cast<const float*>(mFFTWindowedDry.data()),
+                                 scalar,
+                                 reinterpret_cast<float*>(mFFTWindowedDry.data()));
             }
+
+            ArrayMath::multiplyAccumulate(numComplex, mFFTWindowedDry.data(), hrtfData[0], mFFTWet[0]);
+            ArrayMath::multiplyAccumulate(numComplex, mFFTWindowedDry.data(), hrtfData[1], mFFTWet[1]);
         }
     }
 
-    for (auto i = 0; i < mOverlapAddEffectStates.totalSize(); ++i)
+    // 2 inverse FFTs + overlap-add (left & right ears)
+    for (auto j = 0; j < 2; ++j)
     {
-        if (mOverlapAddEffectStates[i] == AudioEffectState::TailRemaining)
-            return AudioEffectState::TailRemaining;
+        mFFT->applyInverse(mFFTWet[j], mWet[j]);
+        ArrayMath::add(overlapSize, mWet[j], mOverlap[j], mWet[j]);
+        memcpy(mOverlap[j], &mWet[j][mFrameSize], overlapSize * sizeof(float));
+        memcpy(out[j], mWet[j], mFrameSize * sizeof(float));
     }
 
-    return AudioEffectState::TailComplete;
+    mNumTailSamplesRemaining = overlapSize;
+    return (mNumTailSamplesRemaining > 0) ? AudioEffectState::TailRemaining : AudioEffectState::TailComplete;
 }
 
 AudioEffectState AmbisonicsBinauralEffect::tail(AudioBuffer& out)
@@ -111,65 +124,41 @@ AudioEffectState AmbisonicsBinauralEffect::tail(AudioBuffer& out)
 
     out.makeSilent();
 
-    auto cosine = cosf((137.9f * Math::kDegreesToRadians) / (mMaxOrder + 1.51f));
+    const int overlapSize = static_cast<int>(mOverlap.size(1));
+    auto startIndex = overlapSize - mNumTailSamplesRemaining;
+    auto endIndex = std::min(startIndex + mFrameSize, overlapSize);
+    auto numSamplesToCopy = endIndex - startIndex;
 
-    for (auto l = 0, i = 0; l <= mMaxOrder; ++l)
+    if (numSamplesToCopy > 0)
     {
-        if (i >= mOverlapAddEffectStates.totalSize())
-            break;
-
-        auto scalar = SphericalHarmonics::legendre(l, cosine);
-
-        for (auto m = -l; m <= l; ++m, ++i)
+        for (auto j = 0; j < 2; ++j)
         {
-            if (i >= mOverlapAddEffectStates.totalSize())
-                break;
-
-            mOverlapAddEffectStates[i] = mOverlapAddEffects[i]->tail(mSpatializedChannel);
-
-            for (auto j = 0; j < 2; ++j)
-            {
-                ArrayMath::scaleAccumulate(mFrameSize, mSpatializedChannel[j], scalar, out[j]);
-            }
+            memcpy(out[j], &mOverlap[j][startIndex], numSamplesToCopy * sizeof(float));
         }
     }
 
-    for (auto i = 0; i < mOverlapAddEffectStates.totalSize(); ++i)
-    {
-        if (mOverlapAddEffectStates[i] == AudioEffectState::TailRemaining)
-            return AudioEffectState::TailRemaining;
-    }
-
-    return AudioEffectState::TailComplete;
+    mNumTailSamplesRemaining -= numSamplesToCopy;
+    return (mNumTailSamplesRemaining > 0) ? AudioEffectState::TailRemaining : AudioEffectState::TailComplete;
 }
 
 int AmbisonicsBinauralEffect::numTailSamplesRemaining() const
 {
-    auto result = 0;
-
-    for (auto i = 0; i < mOverlapAddEffects.size(); ++i)
-    {
-        result = std::max(result, mOverlapAddEffects[i]->numTailSamplesRemaining());
-    }
-
-    return result;
+    return mNumTailSamplesRemaining;
 }
 
 void AmbisonicsBinauralEffect::init(const HRTFDatabase& hrtf)
 {
     mHRIRSize = hrtf.numSamples();
+    hrtf.ensureAmbisonicsHRTFs();
 
-    AudioSettings audioSettings{};
-    audioSettings.frameSize = mFrameSize;
-
-    for (auto i = 0u; i < mOverlapAddEffects.size(); ++i)
-    {
-        OverlapAddConvolutionEffectSettings overlapAddSettings{};
-        overlapAddSettings.numChannels = 2;
-        overlapAddSettings.irSize = mHRIRSize;
-
-        mOverlapAddEffects[i] = make_unique<OverlapAddConvolutionEffect>(audioSettings, overlapAddSettings);
-    }
+    mFFT = make_unique<FFT>(static_cast<int>(mWindow.size(0)) + mHRIRSize - 1);
+    mWindowedDry.resize(mFFT->numRealSamples);
+    mWindowedDry.zero();
+    mFFTWindowedDry.resize(mFFT->numComplexSamples);
+    mFFTWet.resize(2, mFFT->numComplexSamples);
+    mWet.resize(2, mFFT->numRealSamples);
+    mOverlap.resize(2, mFFT->numRealSamples - mFrameSize);
+    mOverlap.zero();
 }
 
 }
