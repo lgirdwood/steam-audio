@@ -45,8 +45,9 @@ struct FFT::State
     int cfftSize;               // N for complex, N/2 for real
     float invSize;              // 1.0f / N
     Array<int> bitrev;          // Bit-reversal table of length cfftSize
-    Array<float> twRe;          // Stage twiddle cosines (cfftSize / 2)
+    Array<float> twRe;          // Stage twiddle cosines (cfftSize)
     Array<float> twIm;          // Stage twiddle sines (-sin for forward)
+    Array<float> stageTw;       // Sequential pre-packed radix-4 twiddles (w1r,w1i,w2r,w2i,w3r,w3i)
     Array<float> rtwRe;         // Real-FFT unpack cosines (N / 2)
     Array<float> rtwIm;         // Real-FFT unpack sines (-sin)
     Array<complex_t> buf;       // Scratch buffer of length cfftSize
@@ -57,6 +58,7 @@ static inline void cfftExec(int n,
                             const int* __restrict bitrev,
                             const float* __restrict twRe,
                             const float* __restrict twIm,
+                            const float* __restrict stageTw,
                             const float* __restrict src,
                             float* __restrict data)
 {
@@ -175,16 +177,14 @@ static inline void cfftExec(int n,
         }
     }
 
-    // Radix-4 DIT stages: len = 16, 64, 256, ...
+    // Radix-4 DIT stages: len = 16, 64, 256, ... (unit-stride pre-packed twiddles)
     int len = 16;
+    const float* __restrict stwBase = stageTw;
     for (; len <= n; len <<= 2)
     {
         const int q = len >> 2;
         const int q2 = q << 1;
         const int q3 = q + q2;
-        const int step = n / len;
-        const int step2 = step << 1;
-        const int step3 = step + step2;
 
         for (int i = 0; i < n; i += len)
         {
@@ -225,11 +225,9 @@ static inline void cfftExec(int n,
                 }
             }
 
-            // j = 1 .. q-1
-            int tw1 = step;
-            int tw2 = step2;
-            int tw3 = step3;
-            for (int j = 1; j < q; ++j)
+            // j = 1 .. q-1 (unit-stride sequential twiddle pointer)
+            const float* __restrict tw = stwBase;
+            for (int j = 1; j < q; ++j, tw += 6)
             {
                 const int i0 = (i + j) << 1;
                 const int i1 = (i + j + q) << 1;
@@ -241,9 +239,9 @@ static inline void cfftExec(int n,
                 const float x2r = data[i2], x2i = data[i2 + 1];
                 const float x3r = data[i3], x3i = data[i3 + 1];
 
-                const float w1r = twRe[tw1], w1i = Inverse ? -twIm[tw1] : twIm[tw1];
-                const float w2r = twRe[tw2], w2i = Inverse ? -twIm[tw2] : twIm[tw2];
-                const float w3r = twRe[tw3], w3i = Inverse ? -twIm[tw3] : twIm[tw3];
+                const float w1r = tw[0], w1i = Inverse ? -tw[1] : tw[1];
+                const float w2r = tw[2], w2i = Inverse ? -tw[3] : tw[3];
+                const float w3r = tw[4], w3i = Inverse ? -tw[5] : tw[5];
 
                 // t1 = W^2 * x1, t2 = W^1 * x2, t3 = W^3 * x3
                 const float t1r = w2r * x1r - w2i * x1i;
@@ -276,12 +274,9 @@ static inline void cfftExec(int n,
                     data[i3]     = a1r + a3i;
                     data[i3 + 1] = a1i - a3r;
                 }
-
-                tw1 += step;
-                tw2 += step2;
-                tw3 += step3;
             }
         }
+        stwBase += 6 * (q - 1);
     }
 
     // Final radix-2 pass if log2(n) is odd (e.g. n = 8, 32, 128, 512)
@@ -358,6 +353,34 @@ FFT::FFT(int size,
         mState->twIm[k] = -sinf(ang);
     }
 
+    // Pre-pack sequential radix-4 stage twiddles (w1r, w1i, w2r, w2i, w3r, w3i)
+    int stageTwCount = 0;
+    for (int len = 16; len <= cn; len <<= 2)
+        stageTwCount += 6 * ((len >> 2) - 1);
+    if (stageTwCount > 0)
+    {
+        mState->stageTw.resize(stageTwCount);
+        float* dst = mState->stageTw.data();
+        for (int len = 16; len <= cn; len <<= 2)
+        {
+            const int q = len >> 2;
+            const int step = cn / len;
+            for (int j = 1; j < q; ++j)
+            {
+                const int t1 = j * step;
+                const int t2 = t1 << 1;
+                const int t3 = t1 + t2;
+                dst[0] = mState->twRe[t1];
+                dst[1] = mState->twIm[t1];
+                dst[2] = mState->twRe[t2];
+                dst[3] = mState->twIm[t2];
+                dst[4] = mState->twRe[t3];
+                dst[5] = mState->twIm[t3];
+                dst += 6;
+            }
+        }
+    }
+
     if (domain == FFTDomain::Real)
     {
         const int halfN = numRealSamples / 2;
@@ -387,7 +410,7 @@ void FFT::applyForward(const float* signal,
 
     // Fused pack + bit-reversal + N/2-point forward complex FFT (no extra memcpy!)
     cfftExec<false>(halfN, mState->bitrev.data(), mState->twRe.data(), mState->twIm.data(),
-                    signal, reinterpret_cast<float*>(z));
+                    mState->stageTw.data(), signal, reinterpret_cast<float*>(z));
 
     // Unpack DC and Nyquist
     const float z0r = z[0].real();
@@ -432,7 +455,7 @@ void FFT::applyForward(const complex_t* signal,
                        complex_t* spectrum) const
 {
     cfftExec<false>(mState->cfftSize, mState->bitrev.data(), mState->twRe.data(), mState->twIm.data(),
-                    reinterpret_cast<const float*>(signal), reinterpret_cast<float*>(spectrum));
+                    mState->stageTw.data(), reinterpret_cast<const float*>(signal), reinterpret_cast<float*>(spectrum));
 }
 
 void FFT::applyInverse(const complex_t* spectrum,
@@ -441,14 +464,17 @@ void FFT::applyInverse(const complex_t* spectrum,
     const int halfN = mState->cfftSize; // N / 2
     complex_t* z = mState->buf.data();
 
-    // Pack DC and Nyquist
+    // Fold 2/N inverse scaling directly into the 0.5f pack factor -> invSize = 1/N
+    const float halfScale = mState->invSize;
+
+    // Pack DC and Nyquist (pre-scaled)
     const float x0r = spectrum[0].real();
     const float xNr = spectrum[halfN].real();
-    z[0] = complex_t(0.5f * (x0r + xNr), 0.5f * (x0r - xNr));
+    z[0] = complex_t(halfScale * (x0r + xNr), halfScale * (x0r - xNr));
 
-    // Pack bins 1 .. N/2 - 1 (inverse of real-FFT unpack)
-    const float* rtwRe = mState->rtwRe.data();
-    const float* rtwIm = mState->rtwIm.data();
+    // Pack bins 1 .. N/2 - 1 (inverse of real-FFT unpack, pre-scaled by invSize)
+    const float* __restrict rtwRe = mState->rtwRe.data();
+    const float* __restrict rtwIm = mState->rtwIm.data();
     const int quarterN = halfN / 2;
 
     for (int k = 1; k <= quarterN; ++k)
@@ -457,22 +483,16 @@ void FFT::applyInverse(const complex_t* spectrum,
         const float xkr = spectrum[k].real(), xki = spectrum[k].imag();
         const float xnr = spectrum[nk].real(), xni = spectrum[nk].imag();
 
-        // Even part: 0.5 * (X[k] + conj(X[N/2 - k]))
-        const float er = 0.5f * (xkr + xnr);
-        const float ei = 0.5f * (xki - xni);
+        const float er = halfScale * (xkr + xnr);
+        const float ei = halfScale * (xki - xni);
+        const float dr = halfScale * (xkr - xnr);
+        const float di = halfScale * (xki + xni);
 
-        // Diff: 0.5 * (X[k] - conj(X[N/2 - k]))
-        const float dr = 0.5f * (xkr - xnr);
-        const float di = 0.5f * (xki + xni);
-
-        // Multiply diff by conj(W_N^k) = rtwRe[k] - i * rtwIm[k]
         const float wr = rtwRe[k];
         const float wi = -rtwIm[k];
         const float tr = wr * dr - wi * di;
         const float ti = wr * di + wi * dr;
 
-        // Z[k] = E + i * T = (er - ti) + i * (ei + tr)
-        // Z[N/2 - k] = conj(E - i * T) = (er + ti) + i * (-ei + tr)
         z[k] = complex_t(er - ti, ei + tr);
         if (nk != k)
         {
@@ -480,20 +500,16 @@ void FFT::applyInverse(const complex_t* spectrum,
         }
     }
 
-    // N/2-point inverse complex FFT (in-place on z)
+    // Out-of-place N/2-point inverse complex FFT directly into signal (zero extra memcpy/scale!)
     cfftExec<true>(halfN, mState->bitrev.data(), mState->twRe.data(), mState->twIm.data(),
-                   reinterpret_cast<const float*>(z), reinterpret_cast<float*>(z));
-
-    // Scale by 1 / (N/2) = 2 / N (since E/D already had 0.5 factor -> total scale is 1/halfN = 2*invSize)
-    const float scale = 2.0f * mState->invSize;
-    ArrayMath::scale(numRealSamples, reinterpret_cast<const float*>(z), scale, signal);
+                   mState->stageTw.data(), reinterpret_cast<const float*>(z), signal);
 }
 
 void FFT::applyInverse(const complex_t* spectrum,
                        complex_t* signal) const
 {
     cfftExec<true>(mState->cfftSize, mState->bitrev.data(), mState->twRe.data(), mState->twIm.data(),
-                   reinterpret_cast<const float*>(spectrum), reinterpret_cast<float*>(signal));
+                   mState->stageTw.data(), reinterpret_cast<const float*>(spectrum), reinterpret_cast<float*>(signal));
     ArrayMath::scale(2 * numRealSamples, reinterpret_cast<float*>(signal), mState->invSize,
                      reinterpret_cast<float*>(signal));
 }
